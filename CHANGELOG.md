@@ -1,3 +1,11 @@
+## 1.1.1
+
+- Fixed: cancelling the **Move** command (for example, pressing Esc in the group picker) no longer moves the item to the top level. The item now stays where it was.
+- Fixed: when moving a group, the group itself and its subgroups are no longer offered as destinations. Choosing one of them could make the group disappear from the tree together with its favorites.
+- Moving an item now saves the favorites file once, after the move is complete.
+- The group picker now shows the parent groups next to each nested group (for example, `Q4` with `Work / Reports`), so groups with the same name in different places can be told apart. You can also type a parent group name to filter the list.
+- When there is nowhere else to move an item, the **Move** command now says so, instead of reporting that no groups exist.
+
 ## 1.1.0
 
 - Added an **Add to FavFiles** command to the Explorer context menu, the editor context menu, and the editor tab context menu, so the current file can be favorited without leaving the editor. The group picker opens with the group selected in the FavFiles tree already highlighted.

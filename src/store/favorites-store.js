@@ -117,6 +117,26 @@ class FavoritesStore {
     return this._favorites.sort(itemSort);
   }
 
+  /**
+   * Adds an item to the top level without saving. Call update() afterwards.
+   */
+  addToRoot(item) {
+    item.parent = undefined;
+    this._favorites.push(item);
+  }
+
+  /**
+   * Removes an item from the top level without saving. Returns true when it was there.
+   */
+  removeFromRoot(item) {
+    const idx = this._favorites.indexOf(item);
+    if (idx < 0) {
+      return false;
+    }
+    this._favorites.splice(idx, 1);
+    return true;
+  }
+
   rootGroups() {
     return this._favorites.filter(isGroup);
   }

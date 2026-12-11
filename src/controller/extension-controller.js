@@ -16,6 +16,15 @@ function pathKey(fsPath) {
   return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
+// Labels of the parent groups of a group, outermost first (for example "Work / Reports").
+function groupPath(group) {
+  const parents = [];
+  for (let current = group.parent; isGroup(current); current = current.parent) {
+    parents.unshift(current.label);
+  }
+  return parents.length ? parents.join(' / ') : undefined;
+}
+
 // Lists up to three names, then "and N more".
 function formatNames(names, max = 3) {
   const shown = names.slice(0, max).join(', ');
@@ -197,11 +206,7 @@ class ExtensionController {
       return;
     }
 
-    const idx = this._store._favorites.indexOf(item);
-    if (idx >= 0) {
-      this._store._favorites.splice(idx, 1);
-    }
-
+    this._store.removeFromRoot(item);
     item.parent = undefined;
   }
 
@@ -219,8 +224,7 @@ class ExtensionController {
       targetGroup.addChild(item);
     } else {
       this.removeTreeItemFromCurrentContainer(item);
-      this._store._favorites.push(item);
-      item.parent = undefined;
+      this._store.addToRoot(item);
     }
 
     await this._store.update();
@@ -673,16 +677,33 @@ class ExtensionController {
       return;
     }
 
-    const group = this.normalizeGroupTarget(await this.promptGroupSelection(true, undefined, item.parent ?? ROOT_GROUP)) ?? ROOT_GROUP;
+    const currentContainer = isGroup(item.parent) ? item.parent : ROOT_GROUP;
 
-    if (item.parent) {
-      item.parent.removeChild(item);
-    } else {
-      await this._store.delete(item);
+    // A group is never offered as a destination for itself or for its own subgroups.
+    const picked = await this.promptGroupSelectionExcluding(
+      true,
+      undefined,
+      {
+        excludedSubtree: isGroup(item) ? item : undefined,
+        emptyMessage: `There is no other group to move "${item.label}" to.`,
+      },
+      currentContainer
+    );
+
+    // Cancelled, or nothing to choose from: leave the item where it is.
+    const group = this.normalizeGroupTarget(picked);
+    if (!group || group === currentContainer) {
+      return;
     }
 
+    if (this.isSameOrDescendantGroup(item, group)) {
+      vscode.window.showWarningMessage('A group cannot be moved into itself or into one of its child groups.');
+      return;
+    }
+
+    this.removeTreeItemFromCurrentContainer(item);
     if (group === ROOT_GROUP) {
-      this._store._favorites.push(item);
+      this._store.addToRoot(item);
     } else {
       group.addChild(item);
     }
@@ -850,9 +871,23 @@ class ExtensionController {
   }
 
   async promptGroupSelection(includeRoot, defaultItem, ...ignore) {
+    return this.promptGroupSelectionExcluding(includeRoot, defaultItem, {}, ...ignore);
+  }
+
+  /**
+   * Same as promptGroupSelection, with extra options:
+   * - excludedSubtree: a group that is left out of the list together with all of its subgroups.
+   * - emptyMessage: warning shown when there is nothing to choose from.
+   * Groups in ignore are hidden, but their subgroups are still listed.
+   */
+  async promptGroupSelectionExcluding(includeRoot, defaultItem, options = {}, ...ignore) {
+    const { excludedSubtree, emptyMessage } = options;
     const entries = [];
 
     const walk = (group, depth) => {
+      if (excludedSubtree && group === excludedSubtree) {
+        return;
+      }
       const ignored = ignore.find(item => item === group);
       if (ignored) {
         group.children.filter(isGroup).sort(itemSort).forEach(child => walk(child, depth));
@@ -869,7 +904,7 @@ class ExtensionController {
     this._store.rootGroups().sort(itemSort).forEach(group => walk(group, 0));
 
     if (!entries.length) {
-      vscode.window.showWarningMessage('No favorite groups found, please define a group first');
+      vscode.window.showWarningMessage(emptyMessage || 'No favorite groups found, please define a group first');
       return undefined;
     }
 
@@ -878,6 +913,8 @@ class ExtensionController {
       label: entry.item === ROOT_GROUP
         ? 'Top level (root)'
         : indent(entry.depth) + entry.item.label,
+      // The path of parent groups tells nested groups apart, also when a parent is hidden from the list.
+      description: entry.item === ROOT_GROUP ? undefined : groupPath(entry.item),
       item: entry.item,
     }));
 
@@ -887,6 +924,7 @@ class ExtensionController {
 
     const selected = await this.showQuickPickWithActive(picks, activeItem, {
       placeholder: 'Please select a favorites group (nested groups are indented)',
+      matchOnDescription: true,
     });
 
     return selected ? selected.item : undefined;
@@ -901,6 +939,7 @@ class ExtensionController {
       const quickPick = vscode.window.createQuickPick();
       quickPick.items = picks;
       quickPick.placeholder = options.placeholder;
+      quickPick.matchOnDescription = Boolean(options.matchOnDescription);
       if (activeItem) {
         quickPick.activeItems = [activeItem];
       }

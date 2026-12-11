@@ -2,7 +2,7 @@
   "name": "favfiles",
   "displayName": "FavFiles",
   "description": "Keep your favorite files and folders in a browsable tree.",
-  "version": "1.0.6",
+  "version": "1.1.0",
   "publisher": "josegrabelha",
   "author": "Jose Abelha",
   "license": "MIT",
@@ -170,6 +170,11 @@
         "title": "FavFiles: Add to favorites group"
       },
       {
+        "command": "favFolderTree.menu.addToFavFiles",
+        "title": "Add to FavFiles",
+        "category": "FavFiles"
+      },
+      {
         "command": "favFolderTree.context.openFolder",
         "title": "Open files from folder",
         "icon": "$(folder-opened)"
@@ -249,6 +254,10 @@
           "when": "false"
         },
         {
+          "command": "favFolderTree.menu.addToFavFiles",
+          "when": "false"
+        },
+        {
           "command": "favFolderTree.menu.favoriteActiveFile",
           "when": "false"
         },
@@ -305,6 +314,11 @@
           "when": "resource && !explorerResourceIsFolder"
         },
         {
+          "command": "favFolderTree.menu.addToFavFiles",
+          "group": "1_modification",
+          "when": "resource && !explorerResourceIsFolder"
+        },
+        {
           "command": "favFolderTree.menu.favoriteActiveFolder",
           "group": "commands",
           "when": "resource && explorerResourceIsFolder"
@@ -313,6 +327,20 @@
           "command": "favFolderTree.menu.favoriteActiveFolderToGroup",
           "group": "commands",
           "when": "resource && explorerResourceIsFolder"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "favFolderTree.menu.addToFavFiles",
+          "group": "1_favfiles",
+          "when": "editorFocus && resourceScheme == file"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "favFolderTree.menu.addToFavFiles",
+          "group": "1_modification",
+          "when": "resourceScheme == file"
         }
       ],
       "view/item/context": [

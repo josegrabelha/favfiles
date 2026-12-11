@@ -117,6 +117,10 @@ class FavoritesStore {
     return this._favorites.sort(itemSort);
   }
 
+  rootGroups() {
+    return this._favorites.filter(isGroup);
+  }
+
   groups() {
     return this._favorites
       .filter(isGroup)

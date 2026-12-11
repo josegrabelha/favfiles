@@ -10,6 +10,18 @@ const { FavoritesDragAndDropController } = require('../provider/favorites-dnd-co
 
 const ROOT_GROUP = new GroupItem('-- root');
 
+// Normalizes a path for duplicate detection (case-insensitive on Windows).
+function pathKey(fsPath) {
+  const normalized = path.normalize(fsPath);
+  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+// Lists up to three names, then "and N more".
+function formatNames(names, max = 3) {
+  const shown = names.slice(0, max).join(', ');
+  return names.length > max ? `${shown} and ${names.length - max} more` : shown;
+}
+
 class ExtensionController {
   constructor(context) {
     this._provider = undefined;
@@ -304,56 +316,32 @@ class ExtensionController {
       return;
     }
 
-    const defaultGroup = this.currentSelectedGroup();
-    const group = this.normalizeGroupTarget(await this.promptGroupSelection(true, defaultGroup));
+    const group = this.normalizeGroupTarget(await this.promptGroupSelection(true, this.currentSelectedGroup()));
     if (!group) {
       return;
     }
 
-    const isRoot = group === ROOT_GROUP;
-    if (isRoot) {
-      await this._store.add(item);
-    } else {
-      group.addChild(item);
-      await this._store.update();
-    }
-
+    await this.addItemsToGroup([item], group);
     this.refreshView(undefined);
     this._treeView.reveal(item, { select: true, focus: true });
   }
 
-  async addToFavoritesCurrentGroup(uri) {
-    const item = await this.createFavorite(uri);
-    if (!item) {
+  /**
+   * Adds items to a group, or to the top level when group is ROOT_GROUP,
+   * and persists the store once.
+   */
+  async addItemsToGroup(items, group) {
+    if (!items.length) {
       return;
     }
 
-    const group = this.currentSelectedGroup() ?? ROOT_GROUP;
-    const isRoot = group === ROOT_GROUP;
-    if (isRoot) {
-      await this._store.add(item);
-    } else {
-      group.addChild(item);
-      await this._store.update();
-    }
-
-    this.refreshView(undefined);
-    this._treeView.reveal(item, { select: true, focus: true });
-  }
-
-  async addFileToFavorites() {
-    const uris = await vscode.window.showOpenDialog({
-      canSelectFiles: true,
-      canSelectMany: true,
-      openLabel: 'Add to FavFiles',
-    });
-    if (!uris || !uris.length) {
+    if (group === ROOT_GROUP) {
+      await this._store.add(...items);
       return;
     }
 
-    for (const uri of uris) {
-      await this.addToFavoritesCurrentGroup(uri);
-    }
+    items.forEach(item => group.addChild(item));
+    await this._store.update();
   }
 
   async pickFavoriteFile() {
@@ -494,40 +482,78 @@ class ExtensionController {
     return undefined;
   }
 
-  async dropExternalFiles(target, fsPaths) {
-    if (!fsPaths || !fsPaths.length) {
+  /**
+   * Adds files and folders dropped from the Explorer or from editor tabs.
+   * Folders become FolderFavorite items. Paths that no longer exist, items
+   * already present in the target, and unsupported entries are skipped and
+   * reported in a single message at the end.
+   */
+  async dropExternalFiles(target, fsPaths, unsupportedCount = 0) {
+    fsPaths = (fsPaths || []).filter(Boolean);
+    if (!fsPaths.length && !unsupportedCount) {
       return;
     }
 
     const group = this.normalizeGroupTarget(target) ?? ROOT_GROUP;
     const isRoot = group === ROOT_GROUP;
+    const where = isRoot ? 'the top level' : `group "${group.label}"`;
 
-    let added = 0;
+    const siblings = isRoot ? this._store.root() : group.children;
+    const existing = new Set(
+      siblings.filter(item => !isGroup(item) && item.resourcePath).map(item => pathKey(item.resourcePath))
+    );
+
+    const items = [];
+    const duplicates = [];
+    const missing = [];
+
     for (const fsPath of fsPaths) {
-      if (!fsPath) {
+      const label = fileName(fsPath);
+      const key = pathKey(fsPath);
+      if (existing.has(key)) {
+        duplicates.push(label);
         continue;
       }
-      const label = fsPath.split(/[\\/]/).pop() || fsPath;
-      const item = new FileFavorite(label, fsPath, false);
-      if (isRoot) {
-        await this._store.add(item);
-      } else {
-        group.addChild(item);
+
+      let isDir;
+      try {
+        const stat = await vscode.workspace.fs.stat(vscode.Uri.file(fsPath));
+        isDir = Boolean(stat.type & vscode.FileType.Directory);
+      } catch (err) {
+        // The path no longer exists or cannot be read: report it instead of creating a broken favorite.
+        missing.push(label);
+        continue;
       }
-      added += 1;
+
+      existing.add(key);
+      items.push(isDir ? new FolderFavorite(label, fsPath, false) : new FileFavorite(label, fsPath, false));
     }
 
-    if (!added) {
+    await this.addItemsToGroup(items, group);
+    if (items.length) {
+      this.refreshView(undefined);
+    }
+
+    const skipped = [];
+    if (duplicates.length) {
+      skipped.push(`${duplicates.length} already in ${where} (${formatNames(duplicates)})`);
+    }
+    if (missing.length) {
+      skipped.push(`${missing.length} not found (${formatNames(missing)})`);
+    }
+    if (unsupportedCount) {
+      skipped.push(`${unsupportedCount} not a local file or folder`);
+    }
+
+    if (!skipped.length) {
+      vscode.window.showInformationMessage(`Added ${items.length} item(s) to ${where}.`);
       return;
     }
 
-    if (!isRoot) {
-      await this._store.update();
-    }
-    this.refreshView(undefined);
-
-    const where = isRoot ? 'the root' : `group "${group.label}"`;
-    vscode.window.showInformationMessage(`Added ${added} file(s) to ${where}.`);
+    const head = items.length
+      ? `Added ${items.length} item(s) to ${where}.`
+      : `Nothing added to ${where}.`;
+    vscode.window.showWarningMessage(`${head} Skipped ${skipped.join('; ')}.`);
   }
 
   normalizeFolderTarget(target) {
@@ -754,14 +780,6 @@ class ExtensionController {
     reg('favFolderTree.menu.favoriteActiveFolder', uri => this.addToFavorites(uri, 'folder', false));
     reg('favFolderTree.menu.favoriteActiveFileToGroup', uri => this.addToFavorites(uri, 'file', true));
     reg('favFolderTree.menu.addToFavFiles', uri => this.addToFavFilesActiveFile(uri));
-    reg('favFolderTree.menu.addFileToFavorites', () => this.addFileToFavorites());
-    reg('favFolderTree.menu.addCurrentFileToFavorites', () => {
-      if (!vscode.window.activeTextEditor) {
-        vscode.window.showInformationMessage('No file is currently open in the editor.');
-        return;
-      }
-      return this.addToFavoritesCurrentGroup(undefined);
-    });
     reg('favFolderTree.menu.favoriteActiveFolderToGroup', uri => this.addToFavorites(uri, 'folder', true));
 
     reg('favFolderTree.palette.favoriteFile', this.pickFavoriteFile);
@@ -844,10 +862,11 @@ class ExtensionController {
       group.children.filter(isGroup).sort(itemSort).forEach(child => walk(child, depth + 1));
     };
 
-    if (includeRoot) {
+    // The root is skipped when it is in the ignore list (for example, when moving an item that is already at the top level).
+    if (includeRoot && !ignore.includes(ROOT_GROUP)) {
       entries.push({ item: ROOT_GROUP, depth: 0 });
     }
-    this._store._favorites.filter(isGroup).sort(itemSort).forEach(group => walk(group, 0));
+    this._store.rootGroups().sort(itemSort).forEach(group => walk(group, 0));
 
     if (!entries.length) {
       vscode.window.showWarningMessage('No favorite groups found, please define a group first');
@@ -859,23 +878,44 @@ class ExtensionController {
       label: entry.item === ROOT_GROUP
         ? 'Top level (root)'
         : indent(entry.depth) + entry.item.label,
-      description: entry.item === ROOT_GROUP ? undefined : entry.item.resourcePath,
       item: entry.item,
     }));
 
-    const defaultGroup = (defaultItem === undefined || defaultItem === null)
-      ? this.currentSelectedGroup()
-      : defaultItem;
-
+    const defaultGroup = defaultItem ?? this.currentSelectedGroup();
     const activeItem = picks.find(pick => pick.item === defaultGroup)
       || (includeRoot ? picks.find(pick => pick.item === ROOT_GROUP) : undefined);
 
-    const selected = await vscode.window.showQuickPick(picks, {
-      placeHolder: 'Please select a favorites group (nested groups are indented)',
-      activeItem,
+    const selected = await this.showQuickPickWithActive(picks, activeItem, {
+      placeholder: 'Please select a favorites group (nested groups are indented)',
     });
 
     return selected ? selected.item : undefined;
+  }
+
+  /**
+   * showQuickPick has no option to preselect an item, so this uses
+   * createQuickPick to start with activeItem highlighted.
+   */
+  showQuickPickWithActive(picks, activeItem, options = {}) {
+    return new Promise(resolve => {
+      const quickPick = vscode.window.createQuickPick();
+      quickPick.items = picks;
+      quickPick.placeholder = options.placeholder;
+      if (activeItem) {
+        quickPick.activeItems = [activeItem];
+      }
+
+      let accepted;
+      quickPick.onDidAccept(() => {
+        accepted = quickPick.selectedItems[0] ?? quickPick.activeItems[0];
+        quickPick.hide();
+      });
+      quickPick.onDidHide(() => {
+        quickPick.dispose();
+        resolve(accepted);
+      });
+      quickPick.show();
+    });
   }
 }
 

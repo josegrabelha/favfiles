@@ -175,16 +175,6 @@
         "category": "FavFiles"
       },
       {
-        "command": "favFolderTree.menu.addFileToFavorites",
-        "title": "Add file to Favorites",
-        "category": "FavFiles"
-      },
-      {
-        "command": "favFolderTree.menu.addCurrentFileToFavorites",
-        "title": "Add current file to Favorites",
-        "category": "FavFiles"
-      },
-      {
         "command": "favFolderTree.context.openFolder",
         "title": "Open files from folder",
         "icon": "$(folder-opened)"
@@ -268,14 +258,6 @@
           "when": "false"
         },
         {
-          "command": "favFolderTree.menu.addFileToFavorites",
-          "when": "false"
-        },
-        {
-          "command": "favFolderTree.menu.addCurrentFileToFavorites",
-          "when": "false"
-        },
-        {
           "command": "favFolderTree.menu.favoriteActiveFile",
           "when": "false"
         },
@@ -351,32 +333,17 @@
         {
           "command": "favFolderTree.menu.addToFavFiles",
           "group": "1_favfiles",
-          "when": "editorFocus"
+          "when": "editorFocus && resourceScheme == file"
         }
       ],
       "editor/title/context": [
         {
           "command": "favFolderTree.menu.addToFavFiles",
-          "group": "1_modification"
-        }
-      ],
-      "tab/title/context": [
-        {
-          "command": "favFolderTree.menu.addToFavFiles",
-          "group": "1_modification"
+          "group": "1_modification",
+          "when": "resourceScheme == file"
         }
       ],
       "view/item/context": [
-        {
-          "command": "favFolderTree.menu.addFileToFavorites",
-          "group": "navigation",
-          "when": "view == fav-folder-tree-favorites"
-        },
-        {
-          "command": "favFolderTree.menu.addCurrentFileToFavorites",
-          "group": "navigation",
-          "when": "view == fav-folder-tree-favorites"
-        },
         {
           "command": "favFolderTree.context.openInNewWindow",
           "when": "view == fav-folder-tree-favorites && (viewItem == folder || viewItem == folder-missing || viewItem == browse-folder || viewItem == browse-folder-missing)"

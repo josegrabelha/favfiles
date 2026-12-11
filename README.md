@@ -32,11 +32,11 @@ Add files from the Explorer, from the active editor, or from the Command Palette
 
 ### Add to FavFiles from the editor
 
-Beyond the Explorer, you can favorite the file you are working on without leaving the editor: right-click inside an open editor and choose **Add to FavFiles**, use the **Add to FavFiles** action in the editor title bar, or right-click a tab. Adding a file to your favorites is always one click away.
+Beyond the Explorer, you can favorite the file you are working on without leaving the editor: right-click inside an open editor or on its tab and choose **Add to FavFiles**. Adding a file to your favorites is always one click away.
 
 ### Drag and drop into FavFiles
 
-Drag files or folders from the Explorer, or drag a tab from the editor area, and drop them onto the FavFiles tree to add them instantly. Existing items can also be reordered and moved by dragging them within the tree.
+Drag files or folders from the Explorer, or drag a tab from the editor area, and drop them onto the FavFiles tree to add them instantly. Folders are added as folder favorites, and items that are already in the target group or no longer exist are skipped. Existing items can also be reordered and moved by dragging them within the tree.
 
 ### Add folders for fast navigation
 
@@ -76,7 +76,7 @@ You can add items in different ways:
 
 - right-click a file or folder in the Explorer
 - right-click inside an open editor and choose **Add to FavFiles**
-- use the **Add to FavFiles** action in the editor title bar or tab context menu
+- right-click an editor tab and choose **Add to FavFiles**
 - add the currently active file
 - use the Command Palette
 - use the toolbar actions in the FavFiles view

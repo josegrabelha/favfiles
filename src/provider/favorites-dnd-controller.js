@@ -1,4 +1,5 @@
 const vscode = require('vscode');
+const path = require('path');
 
 const FAVORITES_TREE_MIME = 'application/vnd.code.tree.fav-folder-tree-favorites';
 const EXPLORER_TREE_MIME = 'application/vnd.code.tree.explorer';
@@ -52,73 +53,86 @@ class FavoritesDragAndDropController {
     }
 
     // 2) external drop: file from Explorer, or tab dragged from the editor
-    const fsPaths = await this.extractExternalPaths(dataTransfer);
-    if (fsPaths.length) {
-      await this._controller.dropExternalFiles(target, fsPaths);
+    const { paths, unsupported } = await this.extractExternalPaths(dataTransfer);
+    if (paths.length || unsupported) {
+      await this._controller.dropExternalFiles(target, paths, unsupported);
     }
   }
 
+  /**
+   * Reads the dropped resources. The Explorer payload is preferred; text/uri-list
+   * is only used when the Explorer payload is absent or unreadable, so the same
+   * items are never counted twice. Returns local paths plus the number of
+   * entries that are not local files or folders.
+   */
   async extractExternalPaths(dataTransfer) {
-    const paths = [];
+    const result = { paths: [], unsupported: 0 };
+
+    const collect = values => {
+      for (const value of values) {
+        const fsPath = this.toFsPath(value);
+        if (fsPath) {
+          result.paths.push(fsPath);
+        } else {
+          result.unsupported += 1;
+        }
+      }
+    };
 
     const explorerItem = dataTransfer.get(EXPLORER_TREE_MIME);
     if (explorerItem) {
       try {
         const parsed = JSON.parse(await explorerItem.asString());
         const resources = parsed && parsed.resources;
-        if (Array.isArray(resources)) {
-          for (const resource of resources) {
-            const fsPath = this.toFsPath(resource);
-            if (fsPath) {
-              paths.push(fsPath);
-            }
-          }
+        if (Array.isArray(resources) && resources.length) {
+          collect(resources);
+          return result;
         }
       } catch (err) {
-        // ignore malformed payloads
+        // Unreadable Explorer payload: fall back to text/uri-list below.
       }
     }
 
-    if (!paths.length) {
-      const uriListItem = dataTransfer.get(URI_LIST_MIME);
-      if (uriListItem) {
-        try {
-          const raw = await uriListItem.asString();
-          for (const line of raw.split(/\r?\n/)) {
-            const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) {
-              continue;
-            }
-            const fsPath = this.toFsPath(trimmed);
-            if (fsPath) {
-              paths.push(fsPath);
-            }
-          }
-        } catch (err) {
-          // ignore malformed payloads
-        }
+    const uriListItem = dataTransfer.get(URI_LIST_MIME);
+    if (uriListItem) {
+      try {
+        const raw = await uriListItem.asString();
+        const lines = raw
+          .split(/\r?\n/)
+          .map(line => line.trim())
+          .filter(line => line && !line.startsWith('#'));
+        collect(lines);
+      } catch (err) {
+        // Unreadable uri-list: nothing usable was dropped, so there is nothing to add or report.
       }
     }
 
-    return paths;
+    return result;
   }
 
+  /**
+   * Converts a dropped value to a local file system path. Only file:// URIs,
+   * Uri-like objects with the file scheme, and absolute paths are accepted.
+   */
   toFsPath(value) {
     if (!value) {
       return undefined;
     }
+
     if (typeof value === 'string') {
       if (value.includes('://')) {
         try {
-          const uri = vscode.Uri.parse(value);
+          const uri = vscode.Uri.parse(value, true);
           return uri.scheme === 'file' ? uri.fsPath : undefined;
         } catch (err) {
+          // Not a valid URI.
           return undefined;
         }
       }
-      return value;
+      return path.isAbsolute(value) ? value : undefined;
     }
-    if (value.fsPath) {
+
+    if (value.fsPath && (!value.scheme || value.scheme === 'file')) {
       return value.fsPath;
     }
     return undefined;
